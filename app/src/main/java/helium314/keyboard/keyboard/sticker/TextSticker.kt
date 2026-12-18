@@ -95,8 +95,8 @@ enum class StickerStyle(
 object TextSticker {
     private const val TAG = "TextSticker"
     private const val SIZE = 512
-    private const val MAX_WIDTH = 452f
-    private const val MAX_HEIGHT = 452f
+    private const val MAX_WIDTH = 470f
+    private const val MAX_HEIGHT = 470f
     private const val MAX_BYTES = 98_000
 
     val colorSwatches: List<Int?> = listOf(
@@ -145,24 +145,9 @@ object TextSticker {
                 } else {
                     if (currentLine.isNotEmpty()) {
                         lines.add(currentLine)
-                        currentLine = ""
                     }
-                    if (paint.measureText(word) <= maxWidth) {
-                        currentLine = word
-                    } else {
-                        // Break extra-long word so it never overflows
-                        var chunk = ""
-                        for (ch in word) {
-                            val next = chunk + ch
-                            if (chunk.isNotEmpty() && paint.measureText(next) > maxWidth) {
-                                lines.add(chunk)
-                                chunk = ch.toString()
-                            } else {
-                                chunk = next
-                            }
-                        }
-                        currentLine = chunk
-                    }
+                    // Never split a single word; let the font-size loop shrink textSize to fit it
+                    currentLine = word
                 }
             }
             if (currentLine.isNotEmpty()) {
@@ -204,7 +189,7 @@ object TextSticker {
             val fits = lines.isNotEmpty() &&
                 lines.all { paint.measureText(it) <= maxW } &&
                 totalHeight <= maxH
-            if (fits || textSize <= 24f) break
+            if (fits || textSize <= 14f) break
             textSize -= 4f
         }
 
