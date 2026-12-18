@@ -17,9 +17,25 @@ android {
         versionName = "4.3-beta2"
         ndk {
             abiFilters.clear()
-            abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))
+            if (System.getenv("SLIM_ARM64") == "true") {
+                abiFilters.add("arm64-v8a")
+            } else {
+                abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))
+            }
         }
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+    }
+
+    signingConfigs {
+        create("release") {
+            val ksPath = System.getenv("KEYSTORE_FILE")
+            if (!ksPath.isNullOrBlank()) {
+                storeFile = File(ksPath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -28,6 +44,9 @@ android {
             isShrinkResources = false
             isDebuggable = false
             isJniDebuggable = false
+            if (!System.getenv("KEYSTORE_FILE").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
         create("nouserlib") { // same as release, but does not allow the user to provide a library
             isMinifyEnabled = true
@@ -56,6 +75,16 @@ android {
         }
 
         androidComponents.onVariants { variant: ApplicationVariant ->
+            if (variant.buildType == "release") {
+                // Slim release: keep only en-US and Indonesian (id) dictionaries
+                variant.androidResources.ignoreAssetsPatterns = listOf(
+                    "main_bg.dict", "main_bn.dict", "main_de.dict", "main_el.dict",
+                    "main_en-GB.dict", "main_es.dict", "main_fr.dict", "main_hu.dict",
+                    "main_it.dict", "main_nl.dict", "main_pl.dict", "main_pt-BR.dict",
+                    "main_pt-PT.dict", "main_ro.dict", "main_ru.dict", "main_sv.dict",
+                    "main_tr.dict"
+                )
+            }
             if (variant.buildType == "debug") {
                 // got a little too big for GitHub after some dependency upgrades, so we remove the largest dictionary
                 variant.androidResources.ignoreAssetsPatterns = listOf("main_ro.dict")
@@ -66,7 +95,11 @@ android {
             }
             variant.outputs.forEach { output ->
                 if (output is com.android.build.api.variant.impl.VariantOutputImpl) {
-                    output.outputFileName = "HeliBoard_${defaultConfig.versionName}-${variant.buildType}.apk"
+                    output.outputFileName = if (variant.buildType == "release") {
+                        "HeliBoard_TextSticker_v1.1-release-arm64.apk"
+                    } else {
+                        "HeliBoard_${defaultConfig.versionName}-${variant.buildType}.apk"
+                    }
                 }
             }
         }

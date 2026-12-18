@@ -1,4 +1,7 @@
 *.iml
+*.jks
+apk/
+apk_v101/
 .idea
 .gradle
 .kotlin
