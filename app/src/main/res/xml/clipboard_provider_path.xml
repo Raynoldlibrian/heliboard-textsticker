@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path
+        name="clipboard_data"
+        path="clipboard/"/>
+    <files-path
+        name="text_stickers"
+        path="text_stickers/"/>
+</paths>
