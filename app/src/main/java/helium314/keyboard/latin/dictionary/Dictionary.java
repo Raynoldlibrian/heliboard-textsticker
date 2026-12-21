@@ -44,6 +44,10 @@ public abstract class Dictionary {
     public static final String TYPE_RESUMED = "resumed";
     public static final PhonyDictionary DICTIONARY_RESUMED = new PhonyDictionary(TYPE_RESUMED);
 
+    // Learned habitual word-to-emoji suggestions.
+    public static final String TYPE_WORD_EMOJI = "word_emoji";
+    public static final PhonyDictionary DICTIONARY_WORD_EMOJI = new PhonyDictionary(TYPE_WORD_EMOJI);
+
     // The following types of dictionary have actual functional instances. We don't need final
     // phony dictionary instances for them.
     public static final String TYPE_MAIN = "main";

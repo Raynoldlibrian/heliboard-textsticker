@@ -721,6 +721,49 @@ class InputLogicTest {
         assertEquals(5, cursor)
     }
 
+    @Test fun learnedWordEmojiSingleAndMultiCodepoint() {
+        chainInput("makasih ")
+        input("🙏".codePointAt(0))
+        assertEquals(listOf("🙏"), helium314.keyboard.keyboard.emoji.WordEmojiHistory.getEmojisForWord("makasih"))
+
+        setText("")
+        chainInput("terima kasih")
+        input("❤️")
+        assertEquals(listOf("❤️"), helium314.keyboard.keyboard.emoji.WordEmojiHistory.getEmojisForWord("kasih", "terima"))
+
+        // Incognito mode must not learn new word-emoji habits.
+        latinIME.prefs().edit { putBoolean(Settings.PREF_ALWAYS_INCOGNITO_MODE, true) }
+        setText("")
+        chainInput("rahasia ")
+        input("🤫".codePointAt(0))
+        assertEquals(emptyList(), helium314.keyboard.keyboard.emoji.WordEmojiHistory.getEmojisForWord("rahasia"))
+    }
+
+    @Test fun pickAppendAfterTypedWordEmojiPreservesTypedWord() {
+        chainInput("makasih")
+        assertEquals("makasih", composingText)
+
+        val emojiSuggestion = SuggestedWordInfo(
+            "🙏", "makasih", SuggestedWordInfo.MAX_SCORE - 1,
+            SuggestedWordInfo.KIND_PREDICTION, Dictionary.DICTIONARY_WORD_EMOJI,
+            SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE
+        ).apply { appendAfterTypedWord = true }
+
+        latinIME.pickSuggestionManually(emojiSuggestion)
+        handleMessages()
+
+        assertEquals("makasih 🙏", text)
+        assertEquals("", composingText)
+        assertEquals(listOf("🙏"), helium314.keyboard.keyboard.emoji.WordEmojiHistory.getEmojisForWord("makasih"))
+    }
+
+    @Test fun removeLearnedEmojiSuggestionRemovesAssociation() {
+        helium314.keyboard.keyboard.emoji.WordEmojiHistory.record("makasih", null, "🙏")
+        setText("makasih ")
+        latinIME.removeSuggestion("🙏")
+        assertEquals(emptyList(), helium314.keyboard.keyboard.emoji.WordEmojiHistory.getEmojisForWord("makasih"))
+    }
+
     // ------- helper functions ---------
 
     // should be called before every test, so the same state is guaranteed
@@ -733,6 +776,8 @@ class InputLogicTest {
 
         // reset settings
         latinIME.prefs().edit { clear() }
+        helium314.keyboard.keyboard.emoji.RecentEmojis.reload()
+        helium314.keyboard.keyboard.emoji.WordEmojiHistory.reload()
 
         setText("") // (re)sets selection and composing word
     }

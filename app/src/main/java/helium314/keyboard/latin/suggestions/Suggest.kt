@@ -9,6 +9,7 @@ import android.text.TextUtils
 import com.android.inputmethod.latin.utils.BinaryDictionaryUtils
 import helium314.keyboard.compat.CompatBreakIterator
 import helium314.keyboard.keyboard.Keyboard
+import helium314.keyboard.keyboard.emoji.WordEmojiHistory
 import helium314.keyboard.keyboard.internal.keyboard_parser.getEmojiDefaultVersion
 import helium314.keyboard.latin.CapsMode
 import helium314.keyboard.latin.DictionaryFacilitator
@@ -172,9 +173,104 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
                 )
             }
         }
+        injectLearnedWordEmojis(
+            suggestionsList,
+            typedWordString,
+            typedWordInfo,
+            ngramContext,
+            textAtCursor,
+            resultsArePredictions
+        )
         val isTypedWordValid = firstOccurrenceOfTypedWordInSuggestions > -1 || (!resultsArePredictions && !allowsToBeAutoCorrected)
         return SuggestedWords(suggestionsList, suggestionResults.rawSuggestions, typedWordInfo,
             isTypedWordValid, hasAutoCorrection || correctToCapitalizedWord, false, inputStyle, sequenceNumber)
+    }
+
+    private fun injectLearnedWordEmojis(
+        suggestionsList: ArrayList<SuggestedWordInfo>,
+        typedWordString: String,
+        typedWordInfo: SuggestedWordInfo,
+        ngramContext: NgramContext,
+        textAtCursor: TextAtCursor?,
+        resultsArePredictions: Boolean
+    ) {
+        if (!Settings.getValues().mLearnedWordEmojiSuggestions) return
+        if (resultsArePredictions) {
+            var prevWord = ngramContext.getNthPrevWord(1)?.toString()
+            var prevPrevWord = ngramContext.getNthPrevWord(2)?.toString()
+            if (WordEmojiHistory.normalizeWord(prevWord) == null && textAtCursor != null) {
+                val safeEnd = textAtCursor.cursorPosition.coerceIn(0, textAtCursor.text.length)
+                val extracted = WordEmojiHistory.extractContextWords(textAtCursor.text.subSequence(0, safeEnd))
+                if (extracted != null) {
+                    prevWord = extracted.first
+                    prevPrevWord = extracted.second
+                }
+            }
+            val emojis = WordEmojiHistory.getEmojisForWord(prevWord, prevPrevWord, 3)
+            if (emojis.isEmpty()) return
+
+            val emojiSet = emojis.toHashSet()
+            suggestionsList.removeAll { it.word in emojiSet }
+
+            var insertAt = min(2, suggestionsList.size)
+            for (emoji in emojis) {
+                val info = SuggestedWordInfo(
+                    emoji,
+                    prevWord ?: "",
+                    SuggestedWordInfo.MAX_SCORE - 1,
+                    SuggestedWordInfo.KIND_PREDICTION,
+                    Dictionary.DICTIONARY_WORD_EMOJI,
+                    SuggestedWordInfo.NOT_AN_INDEX,
+                    SuggestedWordInfo.NOT_A_CONFIDENCE
+                )
+                suggestionsList.add(insertAt, info)
+                insertAt = min(insertAt + 1, suggestionsList.size)
+            }
+        } else if (typedWordString.isNotEmpty()) {
+            val prevWord = ngramContext.getNthPrevWord(1)?.toString()
+            val emojis = WordEmojiHistory.getEmojisForWord(typedWordString, prevWord, 2)
+            if (emojis.isEmpty()) return
+
+            val emojiSet = emojis.toHashSet()
+            // Keep index 0 (typedWordInfo) intact while deduplicating any existing emoji entries.
+            for (i in suggestionsList.lastIndex downTo 1) {
+                if (suggestionsList[i].word in emojiSet) {
+                    suggestionsList.removeAt(i)
+                }
+            }
+            // If only index 0 (omitted in typing strip) exists, add a visible copy of the typed word
+            // at index 1 (center) so the user sees their word alongside the habitual emoji.
+            if (suggestionsList.size == 1) {
+                suggestionsList.add(
+                    1,
+                    SuggestedWordInfo(
+                        typedWordString,
+                        "",
+                        0,
+                        SuggestedWordInfo.KIND_TYPED,
+                        typedWordInfo.sourceDict,
+                        SuggestedWordInfo.NOT_AN_INDEX,
+                        SuggestedWordInfo.NOT_A_CONFIDENCE
+                    )
+                )
+            }
+            var insertAt = min(3, suggestionsList.size)
+            for (emoji in emojis) {
+                val info = SuggestedWordInfo(
+                    emoji,
+                    typedWordString,
+                    SuggestedWordInfo.MAX_SCORE - 1,
+                    SuggestedWordInfo.KIND_PREDICTION,
+                    Dictionary.DICTIONARY_WORD_EMOJI,
+                    SuggestedWordInfo.NOT_AN_INDEX,
+                    SuggestedWordInfo.NOT_A_CONFIDENCE
+                ).apply {
+                    appendAfterTypedWord = true
+                }
+                suggestionsList.add(insertAt, info)
+                insertAt = min(insertAt + 1, suggestionsList.size)
+            }
+        }
     }
 
     // returns [allowsToBeAutoCorrected, hasAutoCorrection]

@@ -45,6 +45,12 @@ data class SuggestedWordInfo(
      */
     var wordToReplace: String? = null
 
+    /**
+     * When true, picking this suggestion while composing commits the typed word first and appends this suggestion after a space
+     * instead of replacing the composing word (used for learned habitual emoji suggestions after a word).
+     */
+    var appendAfterTypedWord: Boolean = false
+
     var originalScore = 0 // relevant only for background data gathering, todo: remove when gathering period is over
     val codePointCount by lazy { StringUtils.codePointCount(word) }
 

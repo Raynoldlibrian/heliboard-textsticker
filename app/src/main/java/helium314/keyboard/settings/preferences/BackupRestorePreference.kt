@@ -277,6 +277,8 @@ private fun restoreLauncher(onError: (String) -> Unit): ManagedActivityResultLau
         LayoutUtilsCustom.removeMissingLayouts(ctx)
         (ctx.getActivity() as? SettingsActivity)?.prefChanged()
         SupportedEmojis.load(ctx)
+        helium314.keyboard.keyboard.emoji.RecentEmojis.reload()
+        helium314.keyboard.keyboard.emoji.WordEmojiHistory.reload()
         KeyboardSwitcher.getInstance().setThemeNeedsReload()
     }
 }

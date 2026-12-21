@@ -28,8 +28,10 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * This is a Keyboard class where you can add keys dynamically shown in a grid layout
@@ -157,19 +159,34 @@ final class DynamicGridKeyboard extends Keyboard {
 
     public void flushPendingRecentKeys() {
         synchronized (mLock) {
+            boolean hadPending = false;
             while (!mPendingKeys.isEmpty()) {
                 Key key = mPendingKeys.pollFirst();
-                addKey(key, true);
+                if (key == null) continue;
                 saveRecentKey(key);
+                addKeyWithoutReorderLocked(key, true);
+                hadPending = true;
+            }
+            if (hadPending) {
+                if (mIsRecents) {
+                    reorderRecentsKeysLocked();
+                } else {
+                    updateCoordinates();
+                }
             }
         }
     }
 
     public void addKeyFirst(Key usedKey) {
         if (usedKey.getCode() == KeyCode.UNSPECIFIED) return;
-        addKey(usedKey, true);
         if (mIsRecents) {
             saveRecentKey(usedKey);
+            synchronized (mLock) {
+                addKeyWithoutReorderLocked(usedKey, true);
+                reorderRecentsKeysLocked();
+            }
+        } else {
+            addKey(usedKey, true);
         }
     }
 
@@ -190,29 +207,67 @@ final class DynamicGridKeyboard extends Keyboard {
             return;
         }
         synchronized (mLock) {
-            mCachedGridKeys = null;
-            // When a key is added to recents keyboard, we don't want to keep its popup keys
-            // neither its hint label. Also, we make sure its background type is matching our keyboard
-            // if key comes from another keyboard (ie. a {@link PopupKeysKeyboard}).
-            // Check if hint was a more emoji indicator and prevent its copy if popup keys aren't copied
-            boolean dropHintLabel = mIsRecents && EMOJI_HINT_LABEL.equals(usedKey.getHintLabel());
-            GridKey key = new GridKey(usedKey,
-                    mIsRecents ? REMOVE_RECENT_POPUP_KEYS : usedKey.getPopupKeys(),
-                    dropHintLabel ? null : usedKey.getHintLabel(),
-                    mIsRecents ? Key.BACKGROUND_TYPE_EMPTY : usedKey.getBackgroundType());
-            while (mGridKeys.remove(key)) {
-                // Remove duplicate keys.
-            }
-            if (addFirst) {
-                mGridKeys.addFirst(key);
-            } else {
-                mGridKeys.addLast(key);
-            }
-            while (mGridKeys.size() > mMaxKeyCount) {
-                mGridKeys.removeLast();
-            }
+            addKeyWithoutReorderLocked(usedKey, addFirst);
             updateCoordinates();
         }
+    }
+
+    private void addKeyWithoutReorderLocked(final Key usedKey, final boolean addFirst) {
+        if (usedKey == null) {
+            return;
+        }
+        mCachedGridKeys = null;
+        // When a key is added to recents keyboard, we don't want to keep its popup keys
+        // neither its hint label. Also, we make sure its background type is matching our keyboard
+        // if key comes from another keyboard (ie. a {@link PopupKeysKeyboard}).
+        // Check if hint was a more emoji indicator and prevent its copy if popup keys aren't copied
+        boolean dropHintLabel = mIsRecents && EMOJI_HINT_LABEL.equals(usedKey.getHintLabel());
+        GridKey key = new GridKey(usedKey,
+                mIsRecents ? REMOVE_RECENT_POPUP_KEYS : usedKey.getPopupKeys(),
+                dropHintLabel ? null : usedKey.getHintLabel(),
+                mIsRecents ? Key.BACKGROUND_TYPE_EMPTY : usedKey.getBackgroundType());
+        while (mGridKeys.remove(key)) {
+            // Remove duplicate keys.
+        }
+        if (addFirst) {
+            mGridKeys.addFirst(key);
+        } else {
+            mGridKeys.addLast(key);
+        }
+        while (mGridKeys.size() > mMaxKeyCount) {
+            mGridKeys.removeLast();
+        }
+    }
+
+    @Nullable
+    private static String getEmojiString(@Nullable Key key) {
+        if (key == null) return null;
+        final String outputText = key.getOutputText();
+        if (outputText != null) return outputText;
+        final int code = key.getCode();
+        if (code > 0) return StringUtils.newSingleCodePointString(code);
+        return null;
+    }
+
+    private void reorderRecentsKeysLocked() {
+        final List<String> ordered = RecentEmojis.get();
+        final Map<String, GridKey> byEmoji = new HashMap<>(mGridKeys.size());
+        for (GridKey gridKey : mGridKeys) {
+            final String emoji = getEmojiString(gridKey);
+            if (emoji != null && !byEmoji.containsKey(emoji)) {
+                byEmoji.put(emoji, gridKey);
+            }
+        }
+        mGridKeys.clear();
+        for (String emoji : ordered) {
+            if (mGridKeys.size() >= mMaxKeyCount) break;
+            final GridKey existing = byEmoji.get(emoji);
+            if (existing != null) {
+                mGridKeys.addLast(existing);
+            }
+        }
+        mCachedGridKeys = null;
+        updateCoordinates();
     }
 
     private void updateCoordinates() {
@@ -240,6 +295,7 @@ final class DynamicGridKeyboard extends Keyboard {
     private Key getKeyByCode(final Collection<DynamicGridKeyboard> keyboards,
             final int code) {
         for (final DynamicGridKeyboard keyboard : keyboards) {
+            if (keyboard == this) continue;
             for (final Key key : keyboard.getSortedKeys()) {
                 if (key.getCode() == code) {
                     return key;
@@ -254,6 +310,7 @@ final class DynamicGridKeyboard extends Keyboard {
     private Key getKeyByOutputText(final Collection<DynamicGridKeyboard> keyboards,
             final String outputText) {
         for (final DynamicGridKeyboard keyboard : keyboards) {
+            if (keyboard == this) continue;
             for (final Key key : keyboard.getSortedKeys()) {
                 if (outputText.equals(key.getOutputText())) {
                     return key;
@@ -266,16 +323,34 @@ final class DynamicGridKeyboard extends Keyboard {
     }
 
     public void loadRecentKeys(Collection<DynamicGridKeyboard> keyboards) {
-        List<String> emojis = RecentEmojis.get();
-        for (String emoji : emojis) {
-            Key key;
-            if (StringUtils.codePointCount(emoji) == 1) {
-                int code = Character.codePointAt(emoji, 0);
-                key = getKeyByCode(keyboards, code);
-            } else {
-                key = getKeyByOutputText(keyboards, emoji);
+        final List<String> emojis = RecentEmojis.get();
+        synchronized (mLock) {
+            final Map<String, GridKey> existingByEmoji = new HashMap<>(mGridKeys.size());
+            for (GridKey gridKey : mGridKeys) {
+                final String emoji = getEmojiString(gridKey);
+                if (emoji != null && !existingByEmoji.containsKey(emoji)) {
+                    existingByEmoji.put(emoji, gridKey);
+                }
             }
-            addKeyLast(key);
+            mGridKeys.clear();
+            mCachedGridKeys = null;
+            for (String emoji : emojis) {
+                if (mGridKeys.size() >= mMaxKeyCount) break;
+                final GridKey cached = existingByEmoji.get(emoji);
+                if (cached != null) {
+                    mGridKeys.addLast(cached);
+                    continue;
+                }
+                final Key key;
+                if (StringUtils.codePointCount(emoji) == 1) {
+                    int code = Character.codePointAt(emoji, 0);
+                    key = getKeyByCode(keyboards, code);
+                } else {
+                    key = getKeyByOutputText(keyboards, emoji);
+                }
+                addKeyWithoutReorderLocked(key, false);
+            }
+            updateCoordinates();
         }
     }
 

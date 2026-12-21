@@ -422,6 +422,10 @@
     <string name="prefs_emoji_skin_tone">Warna kulit emoji bawaan</string>
     <string name="prefs_emoji_skin_tone_neutral">Netral</string>
     <string name="suggest_emojis">Sarankan emoji</string>
+    <string name="learned_word_emoji_suggestions">Saran emoji berdasarkan kebiasaan</string>
+    <string name="learned_word_emoji_suggestions_summary">Otomatis sarankan emoji yang sering dipakai setelah kata tertentu</string>
+    <string name="emoji_most_used">Emoji paling sering dipakai</string>
+    <string name="emoji_most_used_summary">Urutkan tab emoji terbaru berdasarkan yang paling sering dipakai</string>
     <string name="toolbar_swipe_down_to_hide">Sembunyikan papan ketik dengan mengusap</string>
     <string name="toolbar_swipe_down_to_hide_summary">Usap ke bawah pada bilah alat untuk menutup papan tik</string>
     <string name="suggest_punctuation">Saran tanda baca</string>

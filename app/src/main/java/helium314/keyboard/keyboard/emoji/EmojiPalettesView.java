@@ -365,6 +365,9 @@ public final class EmojiPalettesView extends LinearLayout
         params.updateParams(mEmojiLayoutParams.getBottomRowKeyboardHeight(), keyVisualAttr);
         new EmojiLayoutParams(getResources()).setEmojiListProperties(mPager); // necessary when floating
         mEmojiCategory.reloadRecents(); // in case recents changed from outside emoji keyboards
+        if (mPager != null && mPager.getAdapter() != null) {
+            mPager.getAdapter().notifyItemChanged(mEmojiCategory.getRecentTabId());
+        }
         setupSidePadding();
         initDictionaryFacilitator();
     }

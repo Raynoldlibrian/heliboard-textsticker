@@ -532,6 +532,7 @@ public class LatinIME extends InputMethodService implements
             // Remove user history dictionaries.
             UserHistoryDictUtils.removeAllUserHistoryDictionaries(this);
             mDictionaryFacilitator.clearUserHistoryDictionary(this);
+            helium314.keyboard.keyboard.emoji.WordEmojiHistory.clear();
         }
     }
 
@@ -1417,6 +1418,7 @@ public class LatinIME extends InputMethodService implements
     @Override
     public void removeSuggestion(final String word) {
         mDictionaryFacilitator.removeWord(word);
+        mInputLogic.removeLearnedEmojiSuggestion(word);
     }
 
     @Override

@@ -34,6 +34,7 @@ import helium314.keyboard.keyboard.KeyboardLayoutSet;
 import helium314.keyboard.keyboard.KeyboardSwitcher;
 import helium314.keyboard.keyboard.emoji.EmojiSearchActivity;
 import helium314.keyboard.keyboard.emoji.RecentEmojis;
+import helium314.keyboard.keyboard.emoji.WordEmojiHistory;
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode;
 import helium314.keyboard.latin.CapsMode;
 import helium314.keyboard.latin.InputStyle;
@@ -251,10 +252,12 @@ public final class InputLogic {
                 resetComposingState(false);
             } else {
                 commitCurrentAutoCorrection(settingsValues, rawText, handler);
-                addToHistoryIfEmoji(rawText, settingsValues); // add emoji after committing text
+                addToHistoryIfEmoji(rawText, settingsValues, 1); // add emoji after committing text
+                recordLearnedWordEmoji(mConnection.getTextBeforeCursor(80, 0), rawText, settingsValues);
             }
         } else {
-            addToHistoryIfEmoji(rawText, settingsValues); // add emoji before resetting, otherwise lastComposedWord is empty
+            addToHistoryIfEmoji(rawText, settingsValues, 1); // add emoji before resetting, otherwise lastComposedWord is empty
+            recordLearnedWordEmoji(mConnection.getTextBeforeCursor(80, 0), rawText, settingsValues);
             resetComposingState(true /* alsoResetLastComposedWord */);
         }
         handler.postUpdateSuggestionStrip(InputStyle.TYPING);
@@ -342,13 +345,31 @@ public final class InputLogic {
             return inputTransaction;
         }
 
-        commitChosenWord(settingsValues, suggestion, suggestionInfo, LastComposedWord.COMMIT_TYPE_MANUAL_PICK, LastComposedWord.NOT_A_SEPARATOR);
+        final CharSequence textBeforeEmoji;
+        if (suggestionInfo.getAppendAfterTypedWord() && mWordComposer.isComposingWord()) {
+            commitTyped(settingsValues, LastComposedWord.NOT_A_SEPARATOR);
+            textBeforeEmoji = mConnection.getTextBeforeCursor(80, 0);
+            final int prevCp = mConnection.getCodePointBeforeCursor();
+            if (prevCp != Constants.NOT_A_CODE && !Character.isWhitespace(prevCp)) {
+                mConnection.commitText(" ", 1);
+            }
+            mConnection.commitText(suggestion, 1);
+        } else {
+            textBeforeEmoji = (suggestionInfo.isEmoji() && !mWordComposer.isComposingWord())
+                    ? mConnection.getTextBeforeCursor(80, 0) : null;
+            commitChosenWord(settingsValues, suggestion, suggestionInfo, LastComposedWord.COMMIT_TYPE_MANUAL_PICK, LastComposedWord.NOT_A_SEPARATOR);
+        }
         mConnection.endBatchEdit();
         // Don't allow cancellation of manual pick
         mLastComposedWord.deactivate();
 
         if (suggestionInfo.isEmoji()) {
-            RecentEmojis.add(suggestion);
+            if (!settingsValues.mIncognitoModeEnabled) {
+                RecentEmojis.add(suggestion);
+            }
+            if (textBeforeEmoji != null) {
+                recordLearnedWordEmoji(textBeforeEmoji, suggestion, settingsValues);
+            }
         }
 
         // Space state must be updated before calling updateShiftState
@@ -980,7 +1001,11 @@ public final class InputLogic {
                 )
         ) {
             handleSeparatorEvent(event, inputTransaction, handler);
-            addToHistoryIfEmoji(StringUtils.newSingleCodePointString(codePoint), sv);
+            if (StringUtils.mightBeEmoji(codePoint)) {
+                final String emojiStr = StringUtils.newSingleCodePointString(codePoint);
+                addToHistoryIfEmoji(emojiStr, sv, 2);
+                recordLearnedWordEmojiAfterCommit(emojiStr, sv);
+            }
         } else {
             if (SpaceState.PHANTOM == inputTransaction.getSpaceState()) {
                 if (mWordComposer.isCursorFrontOrMiddleOfComposingWord()) {
@@ -1685,7 +1710,7 @@ public final class InputLogic {
                 timeStampInSeconds, settingsValues.mBlockPotentiallyOffensive);
     }
 
-    private void addToHistoryIfEmoji(final String text, final SettingsValues settingsValues) {
+    private void addToHistoryIfEmoji(final String text, final SettingsValues settingsValues, final int nthPreviousWord) {
         if (mLastComposedWord == LastComposedWord.NOT_A_COMPOSED_WORD // we want a last composed word, also to avoid storing consecutive emojis
             || mWordComposer.isComposingWord() // emoji will be part of the word in this case, better do nothing
             || !settingsValues.mBigramPredictionEnabled // this is only for next word suggestions, so they need to be enabled
@@ -1700,10 +1725,56 @@ public final class InputLogic {
         mDictionaryFacilitator.addToUserHistory(
             text,
             false,
-            mConnection.getNgramContextFromNthPreviousWord(settingsValues.mSpacingAndPunctuations, 2),
+            mConnection.getNgramContextFromNthPreviousWord(settingsValues.mSpacingAndPunctuations, nthPreviousWord),
             (int) TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis()),
             settingsValues.mBlockPotentiallyOffensive
         );
+    }
+
+    private void recordLearnedWordEmoji(@Nullable final CharSequence textBeforeEmoji, final String emoji,
+            final SettingsValues settingsValues) {
+        if (settingsValues.mIncognitoModeEnabled
+                || !settingsValues.mUsePersonalizedDicts
+                || !settingsValues.mLearnedWordEmojiSuggestions
+                || TextUtils.isEmpty(emoji)
+                || !StringUtilsKt.isEmoji(emoji)
+                || mConnection.hasSlowInputConnection()) {
+            return;
+        }
+        WordEmojiHistory.recordFromTextBeforeCursor(textBeforeEmoji, emoji);
+    }
+
+    private void recordLearnedWordEmojiAfterCommit(final String emoji, final SettingsValues settingsValues) {
+        if (settingsValues.mIncognitoModeEnabled
+                || !settingsValues.mUsePersonalizedDicts
+                || !settingsValues.mLearnedWordEmojiSuggestions
+                || TextUtils.isEmpty(emoji)
+                || !StringUtilsKt.isEmoji(emoji)
+                || mConnection.hasSlowInputConnection()) {
+            return;
+        }
+        final CharSequence textBeforeCursor = mConnection.getTextBeforeCursor(80, 0);
+        if (textBeforeCursor == null || textBeforeCursor.length() <= emoji.length()) return;
+        final String str = textBeforeCursor.toString();
+        final String beforeEmoji;
+        if (str.endsWith(emoji)) {
+            beforeEmoji = str.substring(0, str.length() - emoji.length());
+        } else if (str.endsWith(emoji + " ")) {
+            beforeEmoji = str.substring(0, str.length() - emoji.length() - 1);
+        } else {
+            return;
+        }
+        WordEmojiHistory.recordFromTextBeforeCursor(beforeEmoji, emoji);
+    }
+
+    public void removeLearnedEmojiSuggestion(@Nullable final String word) {
+        if (word == null || !StringUtilsKt.isEmoji(word)) return;
+        final CharSequence textBeforeCursor = mConnection.getTextBeforeCursor(80, 0);
+        final kotlin.Pair<String, String> context = WordEmojiHistory.extractContextWords(textBeforeCursor);
+        if (context != null) {
+            WordEmojiHistory.remove(context.getFirst(), context.getSecond(), word);
+        }
+        mSuggest.clearNextWordSuggestionsCache();
     }
 
     public void performUpdateSuggestionStripSync(SettingsValues settingsValues, InputStyle inputStyle) {

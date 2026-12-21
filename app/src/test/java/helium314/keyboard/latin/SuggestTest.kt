@@ -59,10 +59,51 @@ class SuggestTest {
 
     @BeforeTest fun reset() {
         latinIME.prefs().edit { clear() }
+        helium314.keyboard.keyboard.emoji.RecentEmojis.reload()
+        helium314.keyboard.keyboard.emoji.WordEmojiHistory.reload()
         currentTypingLocale = Locale.ENGLISH
         tapTypingSuggestions = suggestionResults(emptyList())
         glideTypingSuggestions = suggestionResults(emptyList())
         nextWordSuggestions = suggestionResults(emptyList())
+    }
+
+    @Test fun `learned word emoji appears in visible strip for next-word prediction`() {
+        val locale = Locale.ENGLISH
+        helium314.keyboard.keyboard.emoji.WordEmojiHistory.record("makasih", null, "🙏")
+        nextWordSuggestions = suggestionResults(listOf(
+            suggestion("ya", 200, locale),
+            suggestion("banyak", 180, locale),
+            suggestion("kak", 160, locale)
+        ))
+        val params = KeyboardParams().apply {
+            GRID_HEIGHT = 1
+            GRID_WIDTH = 1
+            mId = KeyboardLayoutSet.getFakeKeyboardId(KeyboardElement.ALPHABET)
+        }
+        val wc = WordComposer().apply { adviseCapitalizedModeBeforeFetchingSuggestions(CapsMode.OFF) }
+        val ngram = NgramContext(NgramContext.WordInfo("makasih"))
+        suggest.clearNextWordSuggestionsCache()
+        val suggestedWords = suggest.getSuggestedWords(
+            wc, null, ngram, Keyboard(params),
+            SettingsValuesForSuggestion(false, false), true, InputStyle.TYPING, 0
+        )
+        // Top 2 normal predictions stay at indices 0 and 1; learned emoji sits at index 2 (visible Right slot).
+        assertEquals("ya", suggestedWords.getWord(0))
+        assertEquals("banyak", suggestedWords.getWord(1))
+        assertEquals("🙏", suggestedWords.getWord(2))
+        assertEquals(Dictionary.DICTIONARY_WORD_EMOJI, suggestedWords.getInfo(2).sourceDict)
+    }
+
+    @Test fun `learned word emoji appears while typing word with append flag and no autocorrect`() {
+        helium314.keyboard.keyboard.emoji.WordEmojiHistory.record("wkwk", null, "😂")
+        tapTypingSuggestions = suggestionResults(emptyList())
+
+        val suggestedWords = getSuggestedWords(false, "wkwk", CapsMode.OFF)
+        assert(!suggestedWords.willAutoCorrect)
+        val emojiInfo = suggestedWords.suggestedWordInfoList.firstOrNull { it.word == "😂" }
+        assert(emojiInfo != null)
+        assert(emojiInfo!!.appendAfterTypedWord)
+        assertEquals(Dictionary.DICTIONARY_WORD_EMOJI, emojiInfo.sourceDict)
     }
 
     @Test fun `'on' to 'in' if 'in' was used before in this context`() {
